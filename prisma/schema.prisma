@@ -1,0 +1,328 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== USERS & AUTHENTICATION ====================
+
+model User {
+  id                String   @id @default(cuid())
+  email             String   @unique
+  passwordHash      String
+  firstName         String
+  lastName          String
+  department        String?
+  yearOfStudy       Int?
+  profilePictureUrl String?
+  phone             String?
+  bio               String?
+  isEmailVerified   Boolean  @default(false)
+  isActive          Boolean  @default(true)
+  role              String   @default("participant") // admin, organizer, participant
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  clubMemberships    ClubMember[]
+  createdClubs       Club[]              @relation("ClubCreator")
+  createdEvents      Event[]             @relation("EventCreator")
+  approvedEvents     Event[]             @relation("EventApprover")
+  eventRegistrations EventRegistration[]
+  resourceBookings   ResourceBooking[]   @relation("BookingUser")
+  approvedBookings   ResourceBooking[]   @relation("BookingApprover")
+  sentMessages       Message[]
+  notifications      Notification[]
+  conversationParticipants ConversationParticipant[]
+  createdConversations     Conversation[]
+  uploadedAttachments      EventAttachment[]
+  activityLogs             ActivityLog[]
+  userPreference           UserPreference?
+}
+
+model OtpToken {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String
+  purpose   String   // email_verification, password_reset
+  expiresAt DateTime
+  isUsed    Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+// ==================== CLUBS & COMMITTEES ====================
+
+model Club {
+  id           String   @id @default(cuid())
+  name         String
+  slug         String   @unique
+  description  String?
+  logoUrl      String?
+  bannerUrl    String?
+  clubType     String?  // technical, cultural, sports, social
+  parentClubId String?
+  websiteUrl   String?
+  socialLinks  String?  // JSON string
+  isActive     Boolean  @default(true)
+  createdById  String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  createdBy    User            @relation("ClubCreator", fields: [createdById], references: [id])
+  parentClub   Club?           @relation("ClubHierarchy", fields: [parentClubId], references: [id])
+  childClubs   Club[]          @relation("ClubHierarchy")
+  members      ClubMember[]
+  eventClubs   EventClub[]
+  resourceBookings ResourceBooking[]
+}
+
+model ClubMember {
+  id        String    @id @default(cuid())
+  clubId    String
+  userId    String
+  role      String    @default("member") // president, vice-president, coordinator, member
+  joinedAt  DateTime  @default(now())
+  leftAt    DateTime?
+  isActive  Boolean   @default(true)
+
+  // Relations
+  club Club @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([clubId, userId])
+}
+
+// ==================== EVENTS ====================
+
+model Event {
+  id                    String    @id @default(cuid())
+  title                 String
+  slug                  String    @unique
+  description           String?
+  eventType             String?   // workshop, seminar, competition, social
+  startDate             DateTime
+  endDate               DateTime
+  venue                 String?
+  capacity              Int?
+  registrationDeadline  DateTime?
+  isRegistrationRequired Boolean  @default(false)
+  visibility            String    @default("public") // public, private, members-only
+  status                String    @default("draft") // draft, pending, approved, rejected, published, completed, cancelled
+  posterUrl             String?
+  bannerUrl             String?
+  budgetAllocated       Float?
+  budgetSpent           Float?
+  approvalNotes         String?
+  createdById           String
+  approvedById          String?
+  approvedAt            DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  // Relations
+  createdBy     User                @relation("EventCreator", fields: [createdById], references: [id])
+  approvedBy    User?               @relation("EventApprover", fields: [approvedById], references: [id])
+  eventClubs    EventClub[]
+  registrations EventRegistration[]
+  attachments   EventAttachment[]
+  resourceBookings ResourceBooking[]
+}
+
+model EventClub {
+  eventId            String
+  clubId             String
+  isPrimaryOrganizer Boolean @default(false)
+  roleDescription    String?
+
+  // Relations
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  club  Club  @relation(fields: [clubId], references: [id], onDelete: Cascade)
+
+  @@id([eventId, clubId])
+}
+
+model EventRegistration {
+  id               String    @id @default(cuid())
+  eventId          String
+  userId           String
+  status           String    @default("registered") // registered, attended, cancelled
+  registrationData String?   // JSON string for custom form responses
+  registeredAt     DateTime  @default(now())
+  attendedAt       DateTime?
+
+  // Relations
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+}
+
+model EventAttachment {
+  id         String   @id @default(cuid())
+  eventId    String
+  fileName   String
+  fileUrl    String
+  fileType   String?
+  fileSize   Int?
+  uploadedById String
+  uploadedAt DateTime @default(now())
+
+  // Relations
+  event      Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  uploadedBy User  @relation(fields: [uploadedById], references: [id])
+}
+
+// ==================== RESOURCES ====================
+
+model Resource {
+  id              String   @id @default(cuid())
+  name            String
+  resourceType    String   // room, equipment, vehicle
+  category        String?  // lecture_hall, seminar_room, projector, camera
+  description     String?
+  location        String?
+  capacity        Int?
+  amenities       String?  // JSON string array
+  requiresApproval Boolean @default(true)
+  isAvailable     Boolean  @default(true)
+  imageUrl        String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  bookings ResourceBooking[]
+}
+
+model ResourceBooking {
+  id                String    @id @default(cuid())
+  resourceId        String
+  userId            String
+  eventId           String?
+  clubId            String?
+  startTime         DateTime
+  endTime           DateTime
+  purpose           String
+  status            String    @default("pending") // pending, approved, rejected, cancelled, completed
+  approvalNotes     String?
+  approvedById      String?
+  approvedAt        DateTime?
+  isRecurring       Boolean   @default(false)
+  recurrencePattern String?   // JSON string
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  // Relations
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  user       User     @relation("BookingUser", fields: [userId], references: [id], onDelete: Cascade)
+  event      Event?   @relation(fields: [eventId], references: [id])
+  club       Club?    @relation(fields: [clubId], references: [id])
+  approvedBy User?    @relation("BookingApprover", fields: [approvedById], references: [id])
+}
+
+// ==================== MESSAGING ====================
+
+model Conversation {
+  id                  String   @id @default(cuid())
+  conversationType    String   // direct, group, event, club
+  name                String?
+  relatedEntityType   String?  // event, club
+  relatedEntityId     String?
+  createdById         String
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  // Relations
+  createdBy    User                       @relation(fields: [createdById], references: [id])
+  participants ConversationParticipant[]
+  messages     Message[]
+}
+
+model ConversationParticipant {
+  conversationId String
+  userId         String
+  role           String    @default("member") // admin, member
+  joinedAt       DateTime  @default(now())
+  leftAt         DateTime?
+  lastReadAt     DateTime?
+
+  // Relations
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, userId])
+}
+
+model Message {
+  id             String   @id @default(cuid())
+  conversationId String
+  senderId       String
+  content        String
+  messageType    String   @default("text") // text, image, file
+  attachments    String?  // JSON string array
+  isDeleted      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+}
+
+// ==================== NOTIFICATIONS ====================
+
+model Notification {
+  id                 String   @id @default(cuid())
+  userId             String
+  title              String
+  message            String
+  notificationType   String   // event_approval, event_reminder, booking_update, message
+  relatedEntityType  String?
+  relatedEntityId    String?
+  isRead             Boolean  @default(false)
+  readAt             DateTime?
+  actionUrl          String?
+  createdAt          DateTime @default(now())
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ==================== ACTIVITY LOG ====================
+
+model ActivityLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  action     String
+  entityType String?
+  entityId   String?
+  details    String?  // JSON string
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  // Relations
+  user User? @relation(fields: [userId], references: [id])
+}
+
+// ==================== USER PREFERENCES ====================
+
+model UserPreference {
+  userId               String   @id
+  emailNotifications   Boolean  @default(true)
+  pushNotifications    Boolean  @default(true)
+  eventReminders       Boolean  @default(true)
+  messageNotifications Boolean  @default(true)
+  notificationSettings String?  // JSON string
+  privacySettings      String?  // JSON string
+  updatedAt            DateTime @updatedAt
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
